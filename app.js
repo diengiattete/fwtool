@@ -1,12 +1,5 @@
 import { ESPLoader, Transport } from "https://esm.sh/esptool-js@0.4.3";
 
-// Danh sách nguồn tải firmware dự phòng (tự động thử lần lượt)
-const FIRMWARE_SOURCES = [
-    "https://raw.githubusercontent.com/diengiattete/X2ticket/main/espc3dev/fullfw.bin",
-    "https://cdn.jsdelivr.net/gh/diengiattete/X2ticket@main/espc3dev/fullfw.bin",
-    "https://api.codetabs.com/v1/proxy?quest=https://raw.githubusercontent.com/diengiattete/X2ticket/main/espc3dev/fullfw.bin"
-];
-
 // Global State Variables
 let device = null;
 let transport = null;
@@ -32,98 +25,74 @@ const dropZone = document.getElementById('drop-zone');
 const autoReconnectToggle = document.getElementById('auto-reconnect-toggle');
 
 // Initial setup check & Auto load default firmware on start
-window.addEventListener('DOMContentLoaded', async () => {
+window.addEventListener('load', async () => {
     const badge = document.getElementById('webserial-badge');
     if (!("serial" in navigator)) {
         badge.className = "flex items-center text-[11px] font-medium px-2.5 py-1 rounded-md bg-red-500/10 text-red-400 border border-red-500/20";
         badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-red-400 mr-1.5"></span><span>WebSerial Không Hỗ Trợ</span>`;
-        appendFlasherLog("[ERROR] Trình duyệt này không hỗ trợ Web Serial API. Hãy dùng Google Chrome hoặc MS Edge!", 'error');
+        appendFlasherLog("[ERROR] Trình duyệt này không hỗ trợ Web Serial API. Hãy dùng Google Chrome hoặc MS Edge trên máy tính!", 'error');
         btnConnect.disabled = true;
     } else {
-        appendFlasherLog("[SYSTEM] Thư viện esptool-js 0.4.3 đã sẵn sàng.", 'system');
+        appendFlasherLog("[SYSTEM] Thư viện esptool-js 0.4.3 đã sẵn sàng qua ES Module.", 'system');
     }
-
     setupDragAndDrop();
 
-    // Tự động tải ngầm file firmware mặc định
+    // Tự động tải ngầm file firmware mặc định từ GitHub
     await loadDefaultFirmwareSilently();
 });
 
 // HÀM XÁC ĐỊNH OFFSET TỰ ĐỘNG THEO DUNG LƯỢNG FILE (2.5MB = 2.5 * 1024 * 1024 bytes)
 function detectAutoOffset(fileSizeBytes) {
     const threshold = 2.5 * 1024 * 1024; // 2.5 MB
-    return fileSizeBytes >= threshold ? "0x0" : "0x10000";
+    if (fileSizeBytes >= threshold) {
+        return "0x0";
+    } else {
+        return "0x10000";
+    }
 }
 
-// TẢI FIRMWARE MẶC ĐỊNH TỪ SERVER
 async function loadDefaultFirmwareSilently() {
-    const container = document.getElementById('file-container');
-    container.innerHTML = `
-        <div id="empty-file-state" class="text-center py-2.5 border border-slate-800/60 rounded-lg bg-slate-900/30 flex items-center justify-center gap-2">
-            <i class="fa-solid fa-spinner animate-spin text-cyan-400 text-xs"></i>
-            <p class="text-[11px] text-slate-400">Đang tự động tải Firmware hệ thống...</p>
-        </div>`;
+    const directUrl = "https://raw.githubusercontent.com/diengiattete/X2ticket/refs/heads/main/espc3dev/fullfw.bin";
+    const corsProxyUrl = "https://api.allorigins.win/raw?url=" + encodeURIComponent(directUrl);
 
-    appendFlasherLog("[NETWORK] Đang tải Firmware hệ thống (fullfw.bin)...", 'info');
+    appendFlasherLog("[NETWORK] Đang tự động tải Firmware hệ thống (fullfw.bin)...", 'info');
 
-    let loadedBuffer = null;
-    let lastError = "";
-
-    for (let i = 0; i < FIRMWARE_SOURCES.length; i++) {
-        const baseUrl = FIRMWARE_SOURCES[i];
-        const url = baseUrl.includes("?") ? `${baseUrl}&t=${Date.now()}` : `${baseUrl}?t=${Date.now()}`;
-
+    try {
+        let response;
         try {
-            const response = await fetch(url, { cache: "no-store" });
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}`);
-            }
-
-            const buffer = await response.arrayBuffer();
-            if (!buffer || buffer.byteLength < 1024) {
-                const previewText = new TextDecoder().decode(buffer.slice(0, 100));
-                if (previewText.includes("git-lfs.github.com")) {
-                    throw new Error("File đang lưu dưới dạng Git LFS pointer (không phải binary trực tiếp)");
-                }
-                throw new Error(`Dữ liệu không hợp lệ (${buffer ? buffer.byteLength : 0} bytes)`);
-            }
-
-            loadedBuffer = buffer;
-            break;
-        } catch (err) {
-            lastError = err.message;
-            appendFlasherLog(`[NETWORK] Nguồn #${i + 1} không khả dụng (${err.message}), thử nguồn tiếp theo...`, 'warn');
+            response = await fetch(directUrl + '?t=' + new Date().getTime());
+            if (!response.ok) throw new Error(`HTTP status ${response.status}`);
+        } catch (directErr) {
+            appendFlasherLog("[NETWORK] Tải trực tiếp không thành công, đang thử qua CORS Proxy...", 'warn');
+            response = await fetch(corsProxyUrl);
+            if (!response.ok) throw new Error(`Proxy HTTP status ${response.status}`);
         }
-    }
 
-    if (!loadedBuffer) {
-        appendFlasherLog(`[ERROR] Không thể tải firmware mặc định (${lastError}). Vui lòng kéo thả file .bin thủ công!`, 'error');
+        const blob = await response.blob();
+        const arrayBuffer = await blob.arrayBuffer();
+        const binaryStr = binaryToByteString(new Uint8Array(arrayBuffer));
+
+        // Tự động nhận diện Offset dựa theo dung lượng file
+        const autoOffset = detectAutoOffset(blob.size);
+        const sizeInMB = (blob.size / (1024 * 1024)).toFixed(2);
+
+        singleFile = {
+            file: {
+                name: "fullfw.bin (Firmware Mặc Định)",
+                size: blob.size
+            },
+            data: binaryStr,
+            offset: autoOffset
+        };
+
         renderSingleFileUI();
-        return;
+        appendFlasherLog(`[SUCCESS] Đã nạp Firmware hệ thống fullfw.bin (${sizeInMB} MB) -> Tự động chọn Offset: ${autoOffset}`, 'success');
+    } catch (err) {
+        console.error(err);
+        appendFlasherLog(`[ERROR] Không thể tự động tải firmware: ${err.message}. Bạn có thể kéo thả file .bin vào ô phía trên!`, 'error');
+        renderSingleFileUI();
     }
-
-    const binaryStr = binaryToByteString(new Uint8Array(loadedBuffer));
-    const fileSize = loadedBuffer.byteLength;
-    const autoOffset = detectAutoOffset(fileSize);
-    const sizeInMB = (fileSize / (1024 * 1024)).toFixed(2);
-    const sizeLabel = fileSize >= 1024 * 1024 ? `${sizeInMB} MB` : `${(fileSize / 1024).toFixed(1)} KB`;
-
-    singleFile = {
-        file: {
-            name: "fullfw.bin (Mặc Định)",
-            size: fileSize
-        },
-        data: binaryStr,
-        offset: autoOffset
-    };
-
-    renderSingleFileUI();
-    appendFlasherLog(`[SUCCESS] Đã tải Firmware fullfw.bin (${sizeLabel}) -> Tự động đặt Offset: ${autoOffset}`, 'success');
 }
-
-window.reloadDefaultFirmware = async function() {
-    await loadDefaultFirmwareSilently();
-};
 
 window.switchTab = function(tab) {
     const flashBtn = document.getElementById('tab-btn-flash');
@@ -230,6 +199,7 @@ async function doConnectDevice(targetPort = null) {
     }
 }
 
+// CONNECT DEVICE EVENT
 btnConnect.addEventListener('click', async () => {
     await doConnectDevice();
 });
@@ -346,6 +316,7 @@ btnProgram.addEventListener('click', async () => {
     percentText.innerText = '0%';
     btnProgram.disabled = true;
 
+    // Lưu lại đối tượng port trước khi ngắt kết nối
     const savedPort = device;
 
     try {
@@ -368,12 +339,14 @@ btnProgram.addEventListener('click', async () => {
         appendFlasherLog("[SYSTEM] Đang tự động Hard Reset mạch...", 'info');
         await esploader.hardReset();
 
+        // KHU VỰC XỬ LÝ NGẮT KẾT NỐI VÀ KIỂM TRA CÔNG TẮC GẠT
         appendFlasherLog("[SYSTEM] Đang tự động ngắt kết nối cổng...", 'warn');
         await disconnectDevice();
 
+        // Nếu công tắc gạt "Tự động kết nối lại" được bật -> Tiến hành kết nối lại
         if (autoReconnectToggle.checked && savedPort) {
             appendFlasherLog("[SYSTEM] Công tắc bật: Đang tự động kết nối lại cổng vừa chọn...", 'info');
-            await new Promise(r => setTimeout(r, 1000));
+            await new Promise(r => setTimeout(r, 1000)); // Đợi 1 giây cho mạch khởi động lại hoàn tất
             await doConnectDevice(savedPort);
             appendFlasherLog("[SUCCESS] ĐÃ TỰ ĐỘNG KẾT NỐI LẠI CỔNG THÀNH CÔNG!", 'success');
         } else {
@@ -426,6 +399,7 @@ async function processSingleFile(file) {
         const arrayBuffer = e.target.result;
         const binaryStr = binaryToByteString(new Uint8Array(arrayBuffer));
         
+        // Tự động nhận diện Offset theo dung lượng file khi chọn thủ công
         const autoOffset = detectAutoOffset(file.size);
         const sizeInMB = (file.size / (1024 * 1024)).toFixed(2);
 
@@ -441,9 +415,12 @@ async function processSingleFile(file) {
     reader.readAsArrayBuffer(file);
 }
 
-// Giải mã nhị phân chuẩn ISO-8859-1 (latin1)
 function binaryToByteString(uint8Array) {
-    return new TextDecoder('latin1').decode(uint8Array);
+    let str = '';
+    for (let i = 0; i < uint8Array.length; i++) {
+        str += String.fromCharCode(uint8Array[i]);
+    }
+    return str;
 }
 
 window.renderSingleFileUI = function() {
@@ -452,8 +429,8 @@ window.renderSingleFileUI = function() {
     if (!singleFile) {
         container.innerHTML = `
             <div id="empty-file-state" class="text-center py-2.5 border border-slate-800/60 rounded-lg bg-slate-900/30 flex items-center justify-center gap-2">
-                <i class="fa-solid fa-folder-open text-slate-600 text-xs"></i>
-                <p class="text-[11px] text-slate-500">Chưa có file <code>.bin</code> nào. Kéo thả file vào đây hoặc bấm "Tải lại mặc định".</p>
+                <i class="fa-solid fa-folder-open text-slate-600 text-sm"></i>
+                <p class="text-[11px] text-slate-500">Chưa có file <code>.bin</code> nào. Hãy kéo thả file vào đây.</p>
             </div>`;
         btnProgram.disabled = true;
         return;
@@ -562,7 +539,6 @@ window.clearFlasherLog = function() {
     document.getElementById('flasher-log').innerHTML = `<div class="text-slate-500 italic">[SYSTEM] Log cleared.</div>`;
 };
 
-// ================= SERIAL MONITOR =================
 const btnTermConnect = document.getElementById('btn-term-connect');
 const btnTermReset = document.getElementById('btn-term-reset');
 const btnTermSend = document.getElementById('btn-term-send');
@@ -624,7 +600,7 @@ async function disconnectSerialMonitor() {
 
 async function readSerialLoop() {
     const textDecoder = new TextDecoderStream();
-    termPort.readable.pipeTo(textDecoder.writable);
+    const readableStreamClosed = termPort.readable.pipeTo(textDecoder.writable);
     termReader = textDecoder.readable.getReader();
 
     try {
@@ -653,7 +629,7 @@ btnTermSend.addEventListener('click', async () => {
     const dataToSend = text + lineEnding;
 
     const textEncoder = new TextEncoderStream();
-    textEncoder.readable.pipeTo(termPort.writable);
+    const writableStreamClosed = textEncoder.readable.pipeTo(termPort.writable);
     termWriter = textEncoder.writable.getWriter();
 
     await termWriter.write(dataToSend);
