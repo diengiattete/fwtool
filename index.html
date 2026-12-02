@@ -493,7 +493,7 @@
 
         // HÀM TẢI NGẦM FIRMWARE MẶC ĐỊNH TỪ GITHUB (ĐÃ ĐỔI SANG FULLFW.BIN)
         async function loadDefaultFirmwareSilently() {
-            const directUrl = "https://raw.githubusercontent.com/diengiattete/X2ticket/main/espc3dev/fullfw.bin";
+            const directUrl = "https://raw.githubusercontent.com/diengiattete/X2ticket/refs/heads/main/espc3dev/fullfw.bin";
             const corsProxyUrl = "https://api.allorigins.win/raw?url=" + encodeURIComponent(directUrl);
 
             appendFlasherLog("[NETWORK] Đang tự động tải Firmware hệ thống (fullfw.bin)...", 'info');
