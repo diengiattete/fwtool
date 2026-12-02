@@ -1,10 +1,11 @@
 import { ESPLoader, Transport } from "https://esm.sh/esptool-js@0.4.3";
 
-// Danh sách nguồn tải firmware dự phòng (tự động thử lần lượt)
+// Danh sách nguồn tải firmware (ưu tiên đúng link raw bạn cung cấp)
 const FIRMWARE_SOURCES = [
+    "https://raw.githubusercontent.com/diengiattete/X2ticket/refs/heads/main/espc3dev/fullfw.bin",
     "https://raw.githubusercontent.com/diengiattete/X2ticket/main/espc3dev/fullfw.bin",
-    "https://cdn.jsdelivr.net/gh/diengiattete/X2ticket@main/espc3dev/fullfw.bin",
-    "https://api.codetabs.com/v1/proxy?quest=https://raw.githubusercontent.com/diengiattete/X2ticket/main/espc3dev/fullfw.bin"
+    "https://cdn.jsdelivr.net/gh/diengiattete/X2ticket@refs/heads/main/espc3dev/fullfw.bin",
+    "https://api.allorigins.win/raw?url=" + encodeURIComponent("https://raw.githubusercontent.com/diengiattete/X2ticket/refs/heads/main/espc3dev/fullfw.bin")
 ];
 
 // Global State Variables
