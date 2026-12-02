@@ -355,7 +355,7 @@ btnProgram.addEventListener('click', async () => {
             fileArray: flashOptions,
             flashSize: 'keep',
             eraseAll: false,
-            compress: true,
+            compress: false,
             reportProgress: (fileIdx, written, total) => {
                 const pct = Math.floor((written / total) * 100);
                 progressBar.style.width = `${pct}%`;
