@@ -1,7 +1,11 @@
 import { ESPLoader, Transport } from "https://esm.sh/esptool-js@0.4.3";
 
-// Cấu hình đường dẫn Firmware mặc định trên GitHub (đã bỏ /refs/heads/ để tránh lỗi 404)
-const GITHUB_FIRMWARE_URL = "https://raw.githubusercontent.com/diengiattete/X2ticket/main/espc3dev/fullfw.bin";
+// Danh sách nguồn tải firmware dự phòng (tự động thử lần lượt)
+const FIRMWARE_SOURCES = [
+    "https://raw.githubusercontent.com/diengiattete/X2ticket/main/espc3dev/fullfw.bin",
+    "https://cdn.jsdelivr.net/gh/diengiattete/X2ticket@main/espc3dev/fullfw.bin",
+    "https://api.codetabs.com/v1/proxy?quest=https://raw.githubusercontent.com/diengiattete/X2ticket/main/espc3dev/fullfw.bin"
+];
 
 // Global State Variables
 let device = null;
@@ -31,17 +35,17 @@ const autoReconnectToggle = document.getElementById('auto-reconnect-toggle');
 window.addEventListener('DOMContentLoaded', async () => {
     const badge = document.getElementById('webserial-badge');
     if (!("serial" in navigator)) {
-        badge.className = "flex items-center text-xs font-medium px-3 py-1.5 rounded-lg bg-red-500/10 text-red-400 border border-red-500/20";
-        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-400 mr-2"></span><span>WebSerial Không Hỗ Trợ</span>`;
-        appendFlasherLog("[ERROR] Trình duyệt này không hỗ trợ Web Serial API. Hãy dùng Google Chrome hoặc MS Edge trên máy tính!", 'error');
+        badge.className = "flex items-center text-[11px] font-medium px-2.5 py-1 rounded-md bg-red-500/10 text-red-400 border border-red-500/20";
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-red-400 mr-1.5"></span><span>WebSerial Không Hỗ Trợ</span>`;
+        appendFlasherLog("[ERROR] Trình duyệt này không hỗ trợ Web Serial API. Hãy dùng Google Chrome hoặc MS Edge!", 'error');
         btnConnect.disabled = true;
     } else {
-        appendFlasherLog("[SYSTEM] Thư viện esptool-js 0.4.3 đã sẵn sàng qua ES Module.", 'system');
+        appendFlasherLog("[SYSTEM] Thư viện esptool-js 0.4.3 đã sẵn sàng.", 'system');
     }
 
     setupDragAndDrop();
 
-    // Tự động tải ngầm file firmware mặc định từ GitHub
+    // Tự động tải ngầm file firmware mặc định
     await loadDefaultFirmwareSilently();
 });
 
@@ -51,57 +55,71 @@ function detectAutoOffset(fileSizeBytes) {
     return fileSizeBytes >= threshold ? "0x0" : "0x10000";
 }
 
-// TẢI FIRMWARE TỪ GITHUB (Có fallback dự phòng qua jsDelivr CDN nếu raw.githubusercontent bị chặn mạng)
+// TẢI FIRMWARE MẶC ĐỊNH TỪ SERVER
 async function loadDefaultFirmwareSilently() {
     const container = document.getElementById('file-container');
     container.innerHTML = `
-        <div id="empty-file-state" class="text-center py-6 border border-slate-800/60 rounded-xl bg-slate-900/30">
-            <i class="fa-solid fa-spinner animate-spin text-cyan-400 text-xl mb-2"></i>
-            <p class="text-xs text-slate-400">Đang tự động tải Firmware từ GitHub...</p>
+        <div id="empty-file-state" class="text-center py-2.5 border border-slate-800/60 rounded-lg bg-slate-900/30 flex items-center justify-center gap-2">
+            <i class="fa-solid fa-spinner animate-spin text-cyan-400 text-xs"></i>
+            <p class="text-[11px] text-slate-400">Đang tự động tải Firmware hệ thống...</p>
         </div>`;
 
-    const cacheBuster = `?t=${Date.now()}`;
-    const fallbackCdnUrl = "https://cdn.jsdelivr.net/gh/diengiattete/X2ticket@main/espc3dev/fullfw.bin";
+    appendFlasherLog("[NETWORK] Đang tải Firmware hệ thống (fullfw.bin)...", 'info');
 
-    appendFlasherLog("[NETWORK] Đang tự động tải Firmware hệ thống (fullfw.bin) từ GitHub...", 'info');
+    let loadedBuffer = null;
+    let lastError = "";
 
-    try {
-        let response;
+    for (let i = 0; i < FIRMWARE_SOURCES.length; i++) {
+        const baseUrl = FIRMWARE_SOURCES[i];
+        const url = baseUrl.includes("?") ? `${baseUrl}&t=${Date.now()}` : `${baseUrl}?t=${Date.now()}`;
+
         try {
-            response = await fetch(GITHUB_FIRMWARE_URL + cacheBuster, { cache: "no-store" });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        } catch (directErr) {
-            appendFlasherLog(`[NETWORK] Tải trực tiếp thất bại (${directErr.message}), đang thử qua jsDelivr CDN...`, 'warn');
-            response = await fetch(fallbackCdnUrl + cacheBuster, { cache: "no-store" });
-            if (!response.ok) throw new Error(`CDN HTTP ${response.status}`);
+            const response = await fetch(url, { cache: "no-store" });
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
+
+            const buffer = await response.arrayBuffer();
+            if (!buffer || buffer.byteLength < 1024) {
+                // Kiểm tra xem có phải file Git LFS pointer hay file rỗng không
+                const previewText = new TextDecoder().decode(buffer.slice(0, 100));
+                if (previewText.includes("git-lfs.github.com")) {
+                    throw new Error("File đang lưu dưới dạng Git LFS pointer (không phải binary trực tiếp)");
+                }
+                throw new Error(`Dữ liệu không hợp lệ (${buffer ? buffer.byteLength : 0} bytes)`);
+            }
+
+            loadedBuffer = buffer;
+            break;
+        } catch (err) {
+            lastError = err.message;
+            appendFlasherLog(`[NETWORK] Nguồn #${i + 1} không khả dụng (${err.message}), thử nguồn tiếp theo...`, 'warn');
         }
-
-        const arrayBuffer = await response.arrayBuffer();
-        if (!arrayBuffer || arrayBuffer.byteLength === 0) {
-            throw new Error("File tải về bị rỗng (0 bytes)");
-        }
-
-        const binaryStr = binaryToByteString(new Uint8Array(arrayBuffer));
-        const fileSize = arrayBuffer.byteLength;
-        const autoOffset = detectAutoOffset(fileSize);
-        const sizeInMB = (fileSize / (1024 * 1024)).toFixed(2);
-
-        singleFile = {
-            file: {
-                name: "fullfw.bin (GitHub Latest)",
-                size: fileSize
-            },
-            data: binaryStr,
-            offset: autoOffset
-        };
-
-        renderSingleFileUI();
-        appendFlasherLog(`[SUCCESS] Đã tải Firmware fullfw.bin (${sizeInMB} MB) -> Tự động đặt Offset: ${autoOffset}`, 'success');
-    } catch (err) {
-        console.error("GitHub firmware load error:", err);
-        appendFlasherLog(`[ERROR] Không thể tải firmware từ GitHub: ${err.message}. Hãy kiểm tra lại repo hoặc kéo thả file .bin thủ công!`, 'error');
-        renderSingleFileUI();
     }
+
+    if (!loadedBuffer) {
+        appendFlasherLog(`[ERROR] Không thể tải firmware mặc định (${lastError}). Vui lòng kéo thả file .bin thủ công!`, 'error');
+        renderSingleFileUI();
+        return;
+    }
+
+    const binaryStr = binaryToByteString(new Uint8Array(loadedBuffer));
+    const fileSize = loadedBuffer.byteLength;
+    const autoOffset = detectAutoOffset(fileSize);
+    const sizeInMB = (fileSize / (1024 * 1024)).toFixed(2);
+    const sizeLabel = fileSize >= 1024 * 1024 ? `${sizeInMB} MB` : `${(fileSize / 1024).toFixed(1)} KB`;
+
+    singleFile = {
+        file: {
+            name: "fullfw.bin (Mặc Định)",
+            size: fileSize
+        },
+        data: binaryStr,
+        offset: autoOffset
+    };
+
+    renderSingleFileUI();
+    appendFlasherLog(`[SUCCESS] Đã tải Firmware fullfw.bin (${sizeLabel}) -> Tự động đặt Offset: ${autoOffset}`, 'success');
 }
 
 window.reloadDefaultFirmware = async function() {
@@ -115,13 +133,13 @@ window.switchTab = function(tab) {
     const termContent = document.getElementById('tab-content-terminal');
 
     if (tab === 'flash') {
-        flashBtn.className = "flex-1 py-2.5 px-4 rounded-lg font-medium text-sm transition-all flex items-center justify-center gap-2 bg-slate-800 text-cyan-400 shadow";
-        termBtn.className = "flex-1 py-2.5 px-4 rounded-lg font-medium text-sm transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-slate-200 hover:bg-slate-900";
+        flashBtn.className = "flex-1 py-1.5 px-3 rounded-lg font-medium text-xs transition-all flex items-center justify-center gap-1.5 bg-slate-800 text-cyan-400 shadow";
+        termBtn.className = "flex-1 py-1.5 px-3 rounded-lg font-medium text-xs transition-all flex items-center justify-center gap-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-900";
         flashContent.classList.remove('hidden');
         termContent.classList.add('hidden');
     } else {
-        termBtn.className = "flex-1 py-2.5 px-4 rounded-lg font-medium text-sm transition-all flex items-center justify-center gap-2 bg-slate-800 text-cyan-400 shadow";
-        flashBtn.className = "flex-1 py-2.5 px-4 rounded-lg font-medium text-sm transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-slate-200 hover:bg-slate-900";
+        termBtn.className = "flex-1 py-1.5 px-3 rounded-lg font-medium text-xs transition-all flex items-center justify-center gap-1.5 bg-slate-800 text-cyan-400 shadow";
+        flashBtn.className = "flex-1 py-1.5 px-3 rounded-lg font-medium text-xs transition-all flex items-center justify-center gap-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-900";
         termContent.classList.remove('hidden');
         flashContent.classList.add('hidden');
     }
@@ -213,7 +231,6 @@ async function doConnectDevice(targetPort = null) {
     }
 }
 
-// CONNECT DEVICE EVENT
 btnConnect.addEventListener('click', async () => {
     await doConnectDevice();
 });
@@ -425,7 +442,7 @@ async function processSingleFile(file) {
     reader.readAsArrayBuffer(file);
 }
 
-// Giải mã nhị phân chuẩn ISO-8859-1 (latin1) siêu nhanh và giữ nguyên vẹn từng byte 0x00-0xFF cho esptool-js
+// Giải mã nhị phân chuẩn ISO-8859-1 (latin1)
 function binaryToByteString(uint8Array) {
     return new TextDecoder('latin1').decode(uint8Array);
 }
@@ -435,30 +452,30 @@ window.renderSingleFileUI = function() {
     
     if (!singleFile) {
         container.innerHTML = `
-            <div id="empty-file-state" class="text-center py-6 border border-slate-800/60 rounded-xl bg-slate-900/30">
-                <i class="fa-solid fa-folder-open text-slate-600 text-2xl mb-2"></i>
-                <p class="text-xs text-slate-500">Chưa có file <code>.bin</code> nào. Hãy kéo thả file vào đây hoặc bấm "Tải lại GitHub".</p>
+            <div id="empty-file-state" class="text-center py-2.5 border border-slate-800/60 rounded-lg bg-slate-900/30 flex items-center justify-center gap-2">
+                <i class="fa-solid fa-folder-open text-slate-600 text-xs"></i>
+                <p class="text-[11px] text-slate-500">Chưa có file <code>.bin</code> nào. Kéo thả file vào đây hoặc bấm "Tải lại mặc định".</p>
             </div>`;
         btnProgram.disabled = true;
         return;
     }
 
     container.innerHTML = `
-        <div class="flex items-center justify-between p-3.5 rounded-xl bg-slate-900 border border-slate-800 text-xs gap-3">
-            <div class="flex items-center space-x-3 overflow-hidden">
-                <span class="p-2 rounded-lg bg-cyan-500/10 text-cyan-400 font-mono text-xs font-bold"><i class="fa-solid fa-file-code"></i></span>
+        <div class="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs gap-2">
+            <div class="flex items-center space-x-2.5 overflow-hidden">
+                <span class="p-1.5 rounded-md bg-cyan-500/10 text-cyan-400 font-mono text-xs font-bold"><i class="fa-solid fa-file-code"></i></span>
                 <div class="truncate">
-                    <p class="font-medium text-slate-200 truncate">${singleFile.file.name}</p>
+                    <p class="font-medium text-slate-200 truncate text-[11px]">${singleFile.file.name}</p>
                     <p class="text-[10px] text-slate-500 font-mono">${(singleFile.file.size / 1024).toFixed(1)} KB (${(singleFile.file.size / (1024*1024)).toFixed(2)} MB)</p>
                 </div>
             </div>
 
             <div class="flex items-center space-x-2 shrink-0">
                 <div class="flex items-center space-x-1">
-                    <span class="text-slate-500 text-[11px] font-mono">Offset:</span>
-                    <input type="text" value="${singleFile.offset}" onchange="updateSingleFileOffset(this.value)" class="w-20 bg-slate-950 border border-slate-700 rounded px-2 py-1 font-mono text-cyan-400 text-xs focus:outline-none focus:border-cyan-500 text-center">
+                    <span class="text-slate-500 text-[10px] font-mono">Offset:</span>
+                    <input type="text" value="${singleFile.offset}" onchange="updateSingleFileOffset(this.value)" class="w-16 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 font-mono text-cyan-400 text-[11px] focus:outline-none focus:border-cyan-500 text-center">
                 </div>
-                <button onclick="clearSingleFile()" class="p-1.5 text-slate-500 hover:text-red-400 transition-colors" title="Xóa file">
+                <button onclick="clearSingleFile()" class="p-1 text-slate-500 hover:text-red-400 transition-colors" title="Xóa file">
                     <i class="fa-solid fa-trash-can"></i>
                 </button>
             </div>
@@ -490,7 +507,7 @@ window.applyOffsetPreset = function(preset) {
 
 function updateDeviceUI(connected, info = {}) {
     if (connected) {
-        connStatusTag.className = "text-xs font-mono font-medium px-2.5 py-1 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20";
+        connStatusTag.className = "text-[10px] font-mono font-medium px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20";
         connStatusTag.innerText = "CONNECTED";
 
         btnConnect.classList.add('hidden');
@@ -508,7 +525,7 @@ function updateDeviceUI(connected, info = {}) {
         if (singleFile) btnProgram.disabled = false;
 
     } else {
-        connStatusTag.className = "text-xs font-mono font-medium px-2.5 py-1 rounded-md bg-slate-800 text-slate-400 border border-slate-700";
+        connStatusTag.className = "text-[10px] font-mono font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700";
         connStatusTag.innerText = "DISCONNECTED";
 
         btnConnect.classList.remove('hidden');
@@ -573,7 +590,7 @@ async function connectSerialMonitor() {
         await termPort.open({ baudRate: baud });
         isTermConnected = true;
 
-        btnTermConnect.className = "px-3.5 py-1.5 rounded-lg bg-red-500 hover:bg-red-400 text-slate-950 font-semibold text-xs transition-colors flex items-center gap-1.5";
+        btnTermConnect.className = "px-3 py-1.5 rounded-lg bg-red-500 hover:bg-red-400 text-slate-950 font-semibold text-xs transition-colors flex items-center gap-1.5";
         btnTermConnect.innerHTML = `<i class="fa-solid fa-plug-circle-xmark"></i> Đóng Cổng Serial`;
 
         appendTerminalLog("[SYSTEM] Đã mở cổng Serial Monitor thành công.", 'system');
@@ -601,7 +618,7 @@ async function disconnectSerialMonitor() {
     termReader = null;
     termWriter = null;
 
-    btnTermConnect.className = "px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition-colors flex items-center gap-1.5";
+    btnTermConnect.className = "px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition-colors flex items-center gap-1.5";
     btnTermConnect.innerHTML = `<i class="fa-solid fa-plug"></i> Mở Cổng Serial`;
     appendTerminalLog("[SYSTEM] Đã ngắt kết nối Serial Monitor.", 'system');
 }
