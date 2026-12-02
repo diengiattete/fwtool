@@ -315,11 +315,19 @@ btnProgram.addEventListener('click', async () => {
     progressBar.style.width = '0%';
     percentText.innerText = '0%';
     btnProgram.disabled = true;
+    btnErase.disabled = true;
 
     // Lưu lại đối tượng port trước khi ngắt kết nối
     const savedPort = device;
 
     try {
+        // BƯỚC 1: Tự động xóa sạch Flash trước khi nạp
+        appendFlasherLog("[SYSTEM] Tự động xóa toàn bộ Flash trước khi nạp...", 'warn');
+        statusText.innerHTML = `<i class="fa-solid fa-spinner animate-spin"></i> Đang tự động xóa Flash...`;
+        await esploader.eraseFlash();
+        appendFlasherLog("[SUCCESS] Đã xóa sạch Flash trước khi nạp.", 'success');
+
+        // BƯỚC 2: Ghi Firmware vào Flash
         appendFlasherLog(`[SYSTEM] Bắt đầu nạp Firmware vào vị trí Offset: ${singleFile.offset}...`, 'info');
 
         await esploader.writeFlash({
@@ -357,7 +365,8 @@ btnProgram.addEventListener('click', async () => {
         console.error(err);
         appendFlasherLog(`[ERROR] Quá trình nạp thất bại: ${err.message}`, 'error');
     } finally {
-        btnProgram.disabled = false;
+        btnProgram.disabled = !esploader || !singleFile;
+        btnErase.disabled = !esploader;
     }
 });
 
