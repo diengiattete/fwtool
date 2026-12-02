@@ -65,7 +65,7 @@
 </head>
 <body class="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col bg-slate-900 text-slate-100 antialiased selection:bg-cyan-500 selection:text-slate-900">
 
-    <!-- HEADER (Compact) -->
+    <!-- HEADER -->
     <header class="border-b border-slate-800 bg-slate-950/90 backdrop-blur shrink-0 z-40">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 h-12 flex items-center justify-between">
             <div class="flex items-center space-x-2.5">
@@ -96,7 +96,7 @@
         </div>
     </header>
 
-    <!-- MAIN CONTAINER (Fits 1 screen on desktop) -->
+    <!-- MAIN CONTAINER -->
     <main class="flex-1 min-h-0 max-w-7xl w-full mx-auto px-4 sm:px-6 py-3 grid grid-cols-1 lg:grid-cols-12 gap-3.5">
 
         <!-- LEFT COLUMN: DEVICE CONTROL & CHIP INFO -->
@@ -254,8 +254,8 @@
                     <div class="flex justify-between items-center">
                         <h4 class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">File Nạp Đang Sẵn Sàng</h4>
                         <div class="flex items-center gap-2.5 text-[11px]">
-                            <button onclick="reloadDefaultFirmware()" class="text-cyan-400 hover:text-cyan-300 transition-colors flex items-center gap-1" title="Tải lại file mặc định từ GitHub">
-                                <i class="fa-solid fa-cloud-arrow-down"></i> Tải lại GitHub
+                            <button onclick="reloadDefaultFirmware()" class="text-cyan-400 hover:text-cyan-300 transition-colors flex items-center gap-1" title="Tải lại firmware mặc định">
+                                <i class="fa-solid fa-cloud-arrow-down"></i> Tải lại mặc định
                             </button>
                             <button onclick="clearSingleFile()" class="text-slate-400 hover:text-red-400 transition-colors flex items-center gap-1">
                                 <i class="fa-solid fa-xmark"></i> Xóa
@@ -266,7 +266,7 @@
                     <div id="file-container">
                         <div id="empty-file-state" class="text-center py-2.5 border border-slate-800/60 rounded-lg bg-slate-900/30 flex items-center justify-center gap-2">
                             <i class="fa-solid fa-spinner animate-spin text-cyan-400 text-xs"></i>
-                            <p class="text-[11px] text-slate-400">Đang tự động tải Firmware từ GitHub...</p>
+                            <p class="text-[11px] text-slate-400">Đang tự động tải Firmware hệ thống...</p>
                         </div>
                     </div>
                 </div>
@@ -289,7 +289,7 @@
                     <i class="fa-solid fa-microchip"></i> BẮT ĐẦU NẠP FIRMWARE
                 </button>
 
-                <!-- Flasher Log (Expands to fill remaining height) -->
+                <!-- Flasher Log -->
                 <div class="flex-1 min-h-[72px] flex flex-col gap-1">
                     <div class="flex justify-between items-center text-[10px] text-slate-400 shrink-0">
                         <span class="font-semibold uppercase tracking-wider">Nhật Ký Tiến Trình</span>
@@ -376,7 +376,7 @@
                 </div>
                 <div>
                     <h3 class="text-lg font-bold text-slate-100">Hướng Dẫn Nạp Single-File Firmware</h3>
-                    <p class="text-xs text-slate-400">Firmware hệ thống được tự động tải từ GitHub</p>
+                    <p class="text-xs text-slate-400">Firmware hệ thống được tự động tải sẵn sàng</p>
                 </div>
             </div>
 
@@ -422,7 +422,7 @@
         </div>
     </div>
 
-    <!-- FOOTER (Compact) -->
+    <!-- FOOTER -->
     <footer class="border-t border-slate-800 bg-slate-950 py-1.5 px-4 text-center text-[11px] text-slate-500 shrink-0">
         <p class="flex items-center justify-center gap-1.5 flex-wrap">
             <span><strong>esptool-js v0.4.3</strong> • Tech Trung V2.0.1</span>
